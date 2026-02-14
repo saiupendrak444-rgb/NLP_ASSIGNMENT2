@@ -1,0 +1,279 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Medical Domain NMT with BLEU Evaluation</title>
+
+  <style>
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      margin: 2rem;
+      background-color: #f4f6f9;
+    }
+
+    h2 { margin-bottom: 0.5rem; }
+    .subtitle { color: #555; margin-bottom: 1.5rem; }
+
+    .card {
+      background: white;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+      border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+    }
+
+    textarea {
+      width: 100%;
+      padding: 8px;
+      font-size: 14px;
+      resize: vertical;
+      margin-top: 5px;
+    }
+
+    select, input {
+      padding: 5px;
+      margin-top: 5px;
+    }
+
+    button {
+      padding: 8px 14px;
+      background-color: #0056b3;
+      color: white;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+
+    button:hover { background-color: #003f88; }
+
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin-top: 10px;
+    }
+
+    th, td {
+      border: 1px solid #ddd;
+      padding: 8px;
+      text-align: center;
+    }
+
+    th { background-color: #f0f0f0; }
+
+    .result-card {
+      margin-top: 1rem;
+      padding: 1rem;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      background-color: #fafafa;
+    }
+
+    .note {
+      font-size: 12px;
+      color: #666;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+
+<body>
+
+<h2>Neural Machine Translation (Medical Domain)</h2>
+<div class="subtitle">
+Transformer-based MarianMT with Beam Search & BLEU Evaluation
+</div>
+
+<div class="card">
+  <label><strong>Load Example:</strong></label>
+  <select id="exampleSelect">
+    <option value="">-- Select Example --</option>
+    <option value="ex1">Hypertension + Fever</option>
+    <option value="ex2">Surgery Recovery</option>
+    <option value="ex3">Hospital Admission</option>
+    <option value="ex4">Allergy + Prescription</option>
+    <option value="ex5">Emergency + Diagnosis</option>
+
+  </select>
+</div>
+
+<div class="card">
+  <label><strong>Source Text (English):</strong></label>
+  <textarea id="source" rows="4"></textarea>
+
+  <br><br>
+
+  <label><strong>Reference Translation(s) (One per Line):</strong></label>
+  <textarea id="references" rows="6"></textarea>
+  <div class="note">Required for BLEU computation.</div>
+</div>
+
+<div class="card">
+  <label><strong>Model:</strong></label><br>
+  <select id="model">
+    <option value="Helsinki-NLP/opus-mt-en-fr">English → French</option>
+    <option value="Helsinki-NLP/opus-mt-en-de">English → German</option>
+    <option value="Helsinki-NLP/opus-mt-en-hi">English → Hindi</option>
+  </select>
+
+  <br><br>
+
+  <label><strong>Beam Search:</strong></label><br>
+  <input id="num_beams" type="number" value="4" min="1" max="10" /> beams
+  &nbsp;&nbsp;
+  Return Top:
+  <input id="num_return_sequences" type="number" value="1" min="1" max="5" />
+
+  <br><br>
+  <button id="translateBtn">Translate & Evaluate</button>
+</div>
+
+<h3>Results</h3>
+<div id="results"></div>
+
+<script>
+
+/* Multilingual Examples */
+const examples = {
+
+  ex1: {
+    source: `Patient has a history of hypertension and requires medication adjustment.
+Patient has fever.`,
+    references: {
+      fr: `Le patient a des antécédents d'hypertension et nécessite un ajustement du traitement.
+Le patient a de la fièvre.`,
+      de: `Der Patient hat eine Vorgeschichte von Bluthochdruck und benötigt eine Anpassung der Medikation.
+Der Patient hat Fieber.`,
+      hi: `रोगी को उच्च रक्तचाप का इतिहास है और दवा में समायोजन की आवश्यकता है।
+रोगी को बुखार है।`
+    }
+  },
+
+  ex2: {
+    source: `The surgery was performed successfully.
+The patient is recovering well.`,
+    references: {
+      fr: `La chirurgie a été réalisée avec succès.
+Le patient se rétablit bien.`,
+      de: `Die Operation wurde erfolgreich durchgeführt.
+Der Patient erholt sich gut.`,
+      hi: `सर्जरी सफलतापूर्वक की गई।
+रोगी अच्छी तरह से स्वस्थ हो रहा है।`
+    }
+  },
+
+  ex3: {
+    source: `The patient was admitted to the hospital due to severe chest pain.
+Blood pressure is above normal range.`,
+    references: {
+      fr: `Le patient a été admis à l'hôpital en raison de douleurs thoraciques sévères.
+La pression artérielle est supérieure à la normale.`,
+      de: `Der Patient wurde wegen starker Brustschmerzen ins Krankenhaus eingeliefert.
+Der Blutdruck liegt über dem Normalbereich.`,
+      hi: `गंभीर सीने में दर्द के कारण रोगी को अस्पताल में भर्ती किया गया।
+रक्तचाप सामान्य सीमा से अधिक है।`
+    }
+  },
+
+  ex4: {
+    source: `She is allergic to penicillin.
+The doctor prescribed antibiotics.`,
+    references: {
+      fr: `Elle est allergique à la pénicilline.
+Le médecin a prescrit des antibiotiques.`,
+      de: `Sie ist allergisch gegen Penicillin.
+Der Arzt verschrieb Antibiotika.`,
+      hi: `उसे पेनिसिलिन से एलर्जी है।
+डॉक्टर ने एंटीबायोटिक्स निर्धारित कीं।`
+    }
+  },
+
+  ex5: {
+    source: `The patient requires immediate medical attention.
+Early diagnosis improves treatment outcomes.`,
+    references: {
+      fr: `Le patient nécessite une attention médicale immédiate.
+Un diagnostic précoce améliore les résultats du traitement.`,
+      de: `Der Patient benötigt sofortige medizinische Versorgung.
+Eine frühe Diagnose verbessert die Behandlungsergebnisse.`,
+      hi: `रोगी को तत्काल चिकित्सकीय ध्यान की आवश्यकता है।
+शीघ्र निदान उपचार के परिणामों में सुधार करता है।`
+    }
+  }
+
+};
+
+document.getElementById("exampleSelect").addEventListener("change", function() {
+  const selectedExample = this.value;
+  const selectedModel = document.getElementById("model").value;
+
+  if (!selectedExample || !examples[selectedExample]) return;
+
+  let lang = "fr";
+  if (selectedModel.includes("en-de")) lang = "de";
+  if (selectedModel.includes("en-hi")) lang = "hi";
+
+  document.getElementById("source").value =
+    examples[selectedExample].source;
+
+  document.getElementById("references").value =
+    examples[selectedExample].references[lang];
+});
+
+async function translate() {
+  const source = document.getElementById('source').value;
+  const refs = document.getElementById('references').value
+    .split('\n')
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  const model = document.getElementById('model').value;
+  const num_beams = document.getElementById('num_beams').value;
+  const num_return_sequences = document.getElementById('num_return_sequences').value;
+
+  const res = await fetch('/translate', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({source, references: refs, model, num_beams, num_return_sequences})
+  });
+
+  const data = await res.json();
+  const container = document.getElementById('results');
+  container.innerHTML = '';
+
+  data.candidates.forEach((cand, idx) => {
+    const rep = data.report[idx];
+
+    const wrapper = document.createElement('div');
+    wrapper.className = "result-card";
+
+    wrapper.innerHTML = `
+      <h4>Candidate ${idx+1}</h4>
+      <p><strong>Translation:</strong><br>
+      <span style="white-space: pre-line;">${cand}</span></p>
+      <p><strong>BLEU:</strong> ${rep.bleu.toFixed(4)}
+      &nbsp;&nbsp; <strong>BP:</strong> ${rep.bp.toFixed(4)}</p>
+      <table>
+        <tr>
+          <th>N</th><th>Precision</th><th>Clipped</th><th>Total</th>
+        </tr>
+        ${rep.precisions.map((p,i)=>`
+          <tr>
+            <td>${i+1}</td>
+            <td>${p.toFixed(4)}</td>
+            <td>${rep.clipped_counts[i]}</td>
+            <td>${rep.raw_counts[i]}</td>
+          </tr>`).join('')}
+      </table>
+    `;
+
+    container.appendChild(wrapper);
+  });
+}
+
+document.getElementById('translateBtn')
+        .addEventListener('click', translate);
+
+</script>
+
+</body>
+</html>
